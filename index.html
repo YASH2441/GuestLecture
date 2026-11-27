@@ -28,7 +28,19 @@ a:focus-visible,button:focus-visible{outline:2px solid #57202D;outline-offset:4p
 @media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
 @media (max-width:900px){.hero,.s1{grid-template-columns:minmax(0,1fr) !important}.navlinks{display:none !important}}
 </style>
-<style>@media (max-width:900px){.seq3{grid-template-columns:minmax(0,1fr) !important}}
+<style>html.has-cursor, html.has-cursor * { cursor: none !important; }
+.cur-dot, .cur-ring { position: fixed; left: 0; top: 0; pointer-events: none; border-radius: 50%; transition: opacity .25s ease; }
+.cur-dot { width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #57202D; box-shadow: 0 0 0 1.5px rgba(245,239,228,.85); z-index: 10001; }
+.cur-ring { width: 38px; height: 38px; margin: -19px 0 0 -19px; border: 1px solid rgba(41,40,32,.55); z-index: 10000; display: flex; align-items: center; justify-content: center; background-repeat: no-repeat; transition: width .4s cubic-bezier(.2,.7,.2,1), height .4s cubic-bezier(.2,.7,.2,1), margin .4s cubic-bezier(.2,.7,.2,1), background-color .3s ease, border-color .3s ease, box-shadow .3s ease, scale .2s ease, opacity .25s ease; }
+.cur-ring.is-active { width: 58px; height: 58px; margin: -29px 0 0 -29px; border-color: #57202D; background-color: rgba(87,32,45,.06); }
+.cur-ring.is-active.is-dark { border-color: #C3AA76; background-color: rgba(195,170,118,.12); }
+.cur-ring.is-lens { width: 190px; height: 190px; margin: -95px 0 0 -95px; border: 2px solid #C3AA76; background-color: #F5EFE4; box-shadow: 0 0 0 6px rgba(245,239,228,.55), 0 24px 40px -20px rgba(41,40,32,.65); background-origin: border-box; }
+.cur-ring.is-press { scale: .86; }
+.cur-label { position: absolute; left: calc(50% + 22px); top: calc(50% + 22px); white-space: nowrap; font: 600 10px/1 'Instrument Sans', system-ui, sans-serif; letter-spacing: .2em; text-transform: uppercase; color: #F5EFE4; background: #57202D; padding: 7px 10px 6px; border-radius: 999px; opacity: 0; translate: -4px -4px; transition: opacity .25s ease, translate .25s ease; }
+.cur-ring.is-active .cur-label { opacity: 1; translate: 0 0; }
+.cur-ring.is-dark .cur-label { color: #292820; background: #C3AA76; }
+.cur-ring.is-lens + .cur-dot, html.cur-hidden .cur-dot, html.cur-hidden .cur-ring { opacity: 0; }
+@media (max-width:900px){.seq3{grid-template-columns:minmax(0,1fr) !important}}
 [hidden]{display:none !important} html{scroll-behavior:smooth}</style>
 <style>
 body{margin:0;background:#F5EFE4}
@@ -741,6 +753,83 @@ mountSequence({
   }
   window.addEventListener('hashchange', route);
   route();
+})();
+
+/* Editorial cursor: ink dot + trailing ring with contextual labels, and a lens over classroom photos.
+   Desktop only (fine pointer). Touch devices and keyboard users keep the normal cursor. */
+(function () {
+  if (!window.matchMedia || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var ZOOM = 2.2, LENS = 190;
+  var LABELS = [
+    ['#ls-check, #hc-check', 'Check'],
+    ['#ls-reset, #hc-reset', 'Shuffle'],
+    ['button.card', 'Swap'],
+    ['button.mv', 'Move'],
+    ['a[href^="#"]', 'View'],
+    ['a', 'Open'],
+    ['button', 'Select']
+  ];
+  var ring = document.createElement('div'); ring.className = 'cur-ring'; ring.setAttribute('aria-hidden', 'true');
+  var label = document.createElement('span'); label.className = 'cur-label'; ring.appendChild(label);
+  var dot = document.createElement('div'); dot.className = 'cur-dot'; dot.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(ring); document.body.appendChild(dot);
+  document.documentElement.classList.add('has-cursor');
+
+  var mx = -100, my = -100, rx = -100, ry = -100, lensImg = null, raf = 0;
+
+  function labelFor(el) {
+    for (var i = 0; i < LABELS.length; i++) { var t = el.closest(LABELS[i][0]); if (t) return { el: t, text: LABELS[i][1] }; }
+    return null;
+  }
+  function lensTarget(el) {
+    var img = el.closest('img');
+    return img && img.closest('figure') && !/^Portrait/.test(img.alt) ? img : null;
+  }
+  function pct(v, free) { var n = parseFloat(v); return /%$/.test(v) ? (n / 100) * free : n; }
+  function paintLens() {
+    var b = lensImg.getBoundingClientRect();
+    var nw = lensImg.naturalWidth, nh = lensImg.naturalHeight; if (!nw) return;
+    var s = Math.max(b.width / nw, b.height / nh), w = nw * s, h = nh * s;
+    var pos = getComputedStyle(lensImg).objectPosition.split(' ');
+    var ox = pct(pos[0], b.width - w), oy = pct(pos[1] || '50%', b.height - h);
+    var x = (mx - b.left - ox) * ZOOM, y = (my - b.top - oy) * ZOOM;
+    ring.style.backgroundSize = (w * ZOOM) + 'px ' + (h * ZOOM) + 'px';
+    ring.style.backgroundPosition = (LENS / 2 - x) + 'px ' + (LENS / 2 - y) + 'px';
+  }
+  function tick() {
+    raf = 0;
+    var k = reduce ? 1 : 0.2;
+    rx += (mx - rx) * k; ry += (my - ry) * k;
+    dot.style.transform = 'translate(' + mx + 'px,' + my + 'px)';
+    ring.style.transform = 'translate(' + rx + 'px,' + ry + 'px)';
+    if (lensImg) paintLens();
+    if (Math.abs(mx - rx) > 0.3 || Math.abs(my - ry) > 0.3) raf = requestAnimationFrame(tick);
+  }
+  function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+
+  document.addEventListener('pointermove', function (e) {
+    if (e.pointerType !== 'mouse') return;
+    mx = e.clientX; my = e.clientY;
+    document.documentElement.classList.remove('cur-hidden');
+    var img = lensTarget(e.target);
+    if (img !== lensImg) {
+      lensImg = img;
+      ring.classList.toggle('is-lens', !!img);
+      ring.style.backgroundImage = img ? 'url("' + img.currentSrc + '")' : '';
+      if (img) { rx = mx; ry = my; }
+    }
+    var hit = img ? null : labelFor(e.target);
+    var off = hit && hit.el.disabled;
+    ring.classList.toggle('is-active', !!hit && !off);
+    ring.classList.toggle('is-dark', !!hit && !off && !!hit.el.closest('.btn[style*="background: #292820"], #page-home nav[aria-label="Go to a session"] a'));
+    label.textContent = hit && !off ? hit.text : '';
+    kick();
+  }, { passive: true });
+  document.addEventListener('pointerdown', function () { ring.classList.add('is-press'); });
+  document.addEventListener('pointerup', function () { ring.classList.remove('is-press'); });
+  document.documentElement.addEventListener('mouseleave', function () { document.documentElement.classList.add('cur-hidden'); });
+  window.addEventListener('hashchange', function () { lensImg = null; ring.className = 'cur-ring'; ring.style.backgroundImage = ''; label.textContent = ''; });
 })();
 
 </script>
